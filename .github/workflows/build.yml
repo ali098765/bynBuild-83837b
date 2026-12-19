@@ -1,0 +1,65 @@
+name: Build Android APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform
+        run: flutter create --platforms=android .
+
+      - name: Apply Android permissions and app settings
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          permission = '<uses-permission android:name="android.permission.INTERNET" />'
+          leanback = '<uses-feature android:name="android.software.leanback" android:required="false" />'
+          touchscreen = '<uses-feature android:name="android.hardware.touchscreen" android:required="false" />'
+          if permission not in s:
+              s = s.replace('<application', permission + '\n    <application', 1)
+          if leanback not in s:
+              s = s.replace('<application', leanback + '\n    <application', 1)
+          if touchscreen not in s:
+              s = s.replace('<application', touchscreen + '\n    <application', 1)
+          s = s.replace('android:label="iptv_player"', 'android:label="IPTV Player"')
+          s = s.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
+          p.write_text(s)
+          PY
+          rm -rf test
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: iptv-player-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
